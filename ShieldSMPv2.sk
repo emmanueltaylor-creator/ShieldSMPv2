@@ -1,0 +1,245 @@
+############################################################
+# UltimateShields_Complete.sk
+# All-in-one Shields + Dragon Sword Skript (Minecraft 1.21+)
+############################################################
+
+options:
+  shieldchanger.spawn-chance: 20
+  shieldchanger.cooldown: 15 seconds
+  cooldown.fire: 60 seconds
+  cooldown.push: 45 seconds
+  cooldown.lightning: 75 seconds
+  cooldown.heart: 90 seconds
+  cooldown.slowing: 60 seconds
+  cooldown.explosive: 90 seconds
+  cooldown.slowfall: 45 seconds
+  cooldown.poison: 60 seconds
+  cooldown.wither: 75 seconds
+  cooldown.shieldwall: 105 seconds
+  cooldown.tornado: 90 seconds
+  cooldown.wealth: 150 seconds
+  cooldown.gale: 30 seconds
+  cooldown.dragonsword: 45 seconds
+
+# ---------------------------
+# Shields
+# ---------------------------
+set {_shields::*} to "§cFire Shield", "§fPush Shield", "§eLightning Shield", "§bHeart Shield", "§5Slowing Shield", "§7Explosion Shield", "§9SlowFall Shield", "§aPoison Shield", "§8Wither Shield", "§6Shield Wall", "§dTornado Shield", "§6Wealth Shield", "§7Gale Shield"
+
+# ---------------------------
+# Helper Functions
+# ---------------------------
+function giveShield(p: player, display: text):
+    loop all items in p's inventory:
+        if loop-item is diamond_shield and name of loop-item is in {_shields::*}:
+            remove loop-item
+    give p diamond_shield named display
+    set {_slot} to first slot of p's inventory that contains diamond_shield named display
+    if {_slot} is set:
+        set unbreakable of p's inventory slot {_slot} to true
+    set {ogshield.%uuid of p%} to display
+
+function tryUseAbility(p: player, ability: text, cd: timespan) :: boolean:
+    if {shieldCooldown::%uuid of p%::%ability%} is set:
+        if {shieldCooldown::%uuid of p%::%ability%} > now:
+            set {_remaining} to difference between {shieldCooldown::%uuid of p%::%ability%} and now
+            send "&cYou must wait &e%rounded {_remaining}%s &cbefore using &6%{ability}%&c again!" to p
+            stop function
+    set {shieldCooldown::%uuid of p%::%ability%} to now + cd
+    function tryUseAbility = true
+
+function randomShieldName() :: text:
+    return random element out of {_shields::*}
+
+# ---------------------------
+# OG Shield / Join / Pickup Logic
+# ---------------------------
+on first join:
+    if {ogshield.%uuid of player%} is not set:
+        set {_rand} to randomShieldName()
+        giveShield(player, {_rand})
+        send "&aYou received your permanent shield: %{ogshield.%uuid of player%}%!" to player
+
+on join:
+    if {ogshield.%uuid of player%} is set:
+        loop all items in player's inventory:
+            if loop-item is diamond_shield and name of loop-item is in {_shields::*}:
+                if name of loop-item != {ogshield.%uuid of player%}:
+                    remove loop-item
+        if player does not have diamond_shield named {ogshield.%uuid of player%}:
+            giveShield(player, {ogshield.%uuid of player%})
+            send "&aYour OG shield has been restored." to player
+
+on pickup of diamond_shield:
+    if name of event-item is in {_shields::*}:
+        if {ogshield.%uuid of player%} is set:
+            if name of event-item != {ogshield.%uuid of player%}:
+                cancel event
+                send "&cYou already have your OG shield: %{ogshield.%uuid of player%}%!" to player
+
+on drop of diamond_shield:
+    if name of event-item is in {_shields::*}:
+        cancel event
+        send "&cYou cannot throw your shield!" to player
+
+every 10 seconds:
+    loop all players:
+        if {ogshield.%uuid of loop-player%} is set:
+            loop all items in loop-player's inventory:
+                if loop-item is diamond_shield and name of loop-item is in {_shields::*}:
+                    if name of loop-item != {ogshield.%uuid of loop-player%}:
+                        remove loop-item
+
+# ---------------------------
+# Shield Changer
+# ---------------------------
+on loot generate:
+    if "%event-block%" contains "chest":
+        chance of {@shieldchanger.spawn-chance}%:
+            set {_head} to skull of "MHF_Steve" named "&6Shield Changer" with lore "&7Right-click to trade your shield"
+            add {_head} to event-block's inventory
+
+on rightclick holding skull:
+    if name of player's tool is "&6Shield Changer":
+        if {shieldchanger.cooldown::%uuid of player%} is set:
+            if {shieldchanger.cooldown::%uuid of player%} > now:
+                send "&cWait before using a Shield Changer again." to player
+                stop
+        remove player's tool
+        loop all items in player's inventory:
+            if loop-item is diamond_shield and name of loop-item is in {_shields::*}:
+                remove loop-item
+        set {_new} to randomShieldName()
+        giveShield(player, {_new})
+        send "&aYour Shield Changer gave you: %{_new}%" to player
+        set {shieldchanger.cooldown::%uuid of player%} to now + {@shieldchanger.cooldown}
+
+# ---------------------------
+# Admin /setshield
+# ---------------------------
+command /setshield <player> <text>:
+    permission: shields.admin
+    trigger:
+        if arg-2 is not set:
+            send "&cUsage: /setshield <player> <shield keyword>" to player
+            stop
+        set {_needle} to lower(arg-2)
+        set {_found} to false
+        loop {_shields::*}:
+            if lower(loop-value) contains {_needle}:
+                giveShield(arg-1, loop-value)
+                send "&aSet %{arg-1}% shield to %loop-value%." to player
+                set {_found} to true
+                stop loop
+        if {_found} is false:
+            send "&cCould not find shield matching '%{_needle}%'. Options: %{_shields::*}%"
+
+# ---------------------------
+# Shield Abilities / Passives
+# ---------------------------
+every 5 ticks:
+    loop all players:
+        set {_p} to loop-player
+        set {_hand} to tool of {_p}
+        set {_off} to offhand item of {_p}
+
+        # Fire Shield: Infinite fire resist while holding
+        if {_hand} is diamond_shield named "§cFire Shield" or {_off} is diamond_shield named "§cFire Shield":
+            apply potion effect fire resistance 1 to {_p} for 12 seconds
+        else:
+            remove potion effect fire resistance from {_p}
+
+        # Push Shield Passive: 10% no knockback
+        if {_hand} is diamond_shield named "§fPush Shield" or {_off} is diamond_shield named "§fPush Shield":
+            chance of 10%:
+                apply potion effect resistance 2 to {_p} for 6 seconds
+
+        # Tornado Shield Passive: 5% slow fall 10s
+        if {_hand} is diamond_shield named "§dTornado Shield" or {_off} is diamond_shield named "§dTornado Shield":
+            chance of 5%:
+                apply potion effect slow falling 1 to {_p} for 10 seconds
+
+        # Wealth Shield Passive: Hero III + Luck III Infinite
+        if {_hand} is diamond_shield named "§6Wealth Shield" or {_off} is diamond_shield named "§6Wealth Shield":
+            apply potion effect hero of the village 3 to {_p} for 12 seconds
+            apply potion effect luck 3 to {_p} for 12 seconds
+
+# SlowFall Shield: cancel fall damage
+on damage of player:
+    if damage cause is fall:
+        if victim is holding diamond_shield named "§9SlowFall Shield" or victim's offhand item is diamond_shield named "§9SlowFall Shield":
+            cancel event
+
+# Passive on-hit procs
+on damage of entity:
+    attacker is a player
+    set {_att} to attacker
+    set {_held} to tool of {_att}
+    if {_held} is air:
+        set {_held} to offhand item of {_att}
+    if {_held} is diamond_shield:
+        set {_name} to name of {_held}
+        # Lightning Shield 10%
+        if {_name} = "§eLightning Shield":
+            chance of 10%:
+                strike lightning at victim
+                damage victim by 4
+                send "&e⚡ Lightning Shield strikes!" to {_att}
+        # Heart Shield 5%
+        if {_name} = "§bHeart Shield":
+            chance of 5%:
+                apply potion effect regeneration 4 to {_att} for 5 seconds
+                send "&d❤ Heart Shield heals you!" to {_att}
+        # Slowing Shield 10%
+        if {_name} = "§5Slowing Shield":
+            chance of 10%:
+                apply potion effect slowness 3 to victim for 5 seconds
+                apply potion effect weakness 1 to victim for 5 seconds
+        # Explosion Shield 5% arrow proc
+        if {_name} = "§7Explosion Shield":
+            chance of 5%:
+                play effect explosion at victim
+                damage victim by 6
+        # Poison Shield 10%
+        if {_name} = "§aPoison Shield":
+            chance of 10%:
+                apply potion effect poison 2 to victim for 5 seconds
+        # Wither Shield 10%
+        if {_name} = "§8Wither Shield":
+            chance of 10%:
+                apply potion effect wither 5 to victim for 3 seconds
+        # Shield Wall 15%
+        if {_name} = "§6Shield Wall":
+            chance of 15%:
+                set velocity of victim to vector(0,0,0)
+                apply potion effect slowness 255 to victim for 2 seconds
+                send "&b❄ Shield Wall freezes foe!" to {_att}
+
+# ---------------------------
+# Dragon Sword (simplified)
+# ---------------------------
+command /givedragonsword:
+    permission: shields.admin
+    trigger:
+        give player netherite_sword named "§5Dragon Sword" with lore "&5Consumes Dragon's Breath to fire blasts."
+        set unbreakable of player's tool to true
+        send "&5You received the Dragon Sword." to player
+
+on rightclick with netherite_sword:
+    if name of player's tool is "§5Dragon Sword":
+        if {dragonsword.cooldown::%uuid of player%} is set:
+            if {dragonsword.cooldown::%uuid of player%} > now:
+                set {_rem} to difference between {dragonsword.cooldown::%uuid of player%} and now
+                send "&cThe Dragon Sword is recharging! Wait &e%rounded {_rem}%s&c." to player
+                stop
+        if player has 1 of dragon_breath:
+            remove 1 of dragon_breath from player
+            launch projectile small_fireball from player at speed 1
+            set {dragonsword.cooldown::%uuid of player%} to now + {@cooldown.dragonsword}
+            send "&5🔥 You unleash dragon fire!" to player
+        else:
+            send "&cYou need Dragon's Breath!" to player
+
+############################################################
+# End of Ultimate Shields Skript
+############################################################
